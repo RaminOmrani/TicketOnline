@@ -235,6 +235,7 @@ router.post(
       body: z.string().trim().max(20000).default(''),
       customer_id: z.coerce.number().int().optional(),
       tags: z.string().optional(),
+      ai_transcript: z.string().max(30000).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -270,7 +271,11 @@ router.post(
     }
     const attachments = await processUploads(files, parseMeta(req));
     const ticket = createTicket({ customer, actor: req.user, subject: b.subject, departmentId: dept.id, priority: b.priority, product: b.product, body: b.body, attachments, tags });
-    res.status(201).json({ ticket: shapeTicket(ticket, req.user, { withCounts: true }) });
+    // What the customer already tried with the AI assistant, kept as an internal note for agents.
+    if (b.ai_transcript && b.ai_transcript.trim()) {
+      addMessage({ ticket, sender: customer, body: `🤖 گفتگوی مشتری با دستیار هوشمند پیش از ثبت تیکت:\n\n${b.ai_transcript.trim()}`, type: 'note' });
+    }
+    res.status(201).json({ ticket: shapeTicket(getTicket(ticket.id), req.user, { withCounts: true }) });
   })
 );
 

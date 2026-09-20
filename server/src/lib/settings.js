@@ -35,6 +35,15 @@ export const DEFAULT_SETTINGS = {
   sms_password: '',
   sms_sender: '',
   sms_templates: { otp: '', ticket_created: '', ticket_reply: '', ticket_resolved: '', ticket_assigned: '' },
+  // AI assistant step in the new-ticket wizard (admin panel)
+  ai_chat_enabled: false,
+  ai_chat_mode: 'api', // 'api' → server proxies to ai_chat_api_url · 'embed' → iframe of ai_chat_url
+  ai_chat_name: 'میلی',
+  ai_chat_intro: 'سلام! من دستیار هوشمند میلیونر هستم. سوالت را بپرس؛ اگر پاسخ نگرفتی، همین‌جا تیکت ثبت کن تا کارشناس پاسخ بدهد.',
+  ai_chat_url: 'https://aiassist.softmiliac.com',
+  ai_chat_api_url: '',
+  ai_chat_api_key: '',
+  ai_chat_max_turns: 8,
   notify_new_ticket_all_dept_agents: true,
   sla_priority_multiplier: { low: 2, normal: 1, high: 0.5, urgent: 0.25 },
 };
@@ -86,6 +95,7 @@ export function publicSettings() {
     password_login_enabled: s.password_login_enabled,
     status_url: s.status_url,
     status_label: s.status_label,
+    ai_chat: { enabled: !!s.ai_chat_enabled && (s.ai_chat_mode === 'embed' ? !!s.ai_chat_url : !!s.ai_chat_api_url), mode: s.ai_chat_mode, name: s.ai_chat_name, intro: s.ai_chat_intro, url: s.ai_chat_mode === 'embed' ? s.ai_chat_url : '', max_turns: s.ai_chat_max_turns },
   };
 }
 

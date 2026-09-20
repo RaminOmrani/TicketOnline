@@ -22,6 +22,8 @@ import adminRoutes from './routes/admin.js';
 import kbRoutes from './routes/kb.js';
 import publicRoutes from './routes/public.js';
 import companyRoutes from './routes/companies.js';
+import aiRoutes from './routes/ai.js';
+import { getSetting } from './lib/settings.js';
 
 seed({ verbose: !config.isProd || process.env.SEED_VERBOSE === 'true' });
 
@@ -40,7 +42,18 @@ app.use(
         mediaSrc: ["'self'", 'blob:'],
         fontSrc: ["'self'", 'data:'],
         connectSrc: ["'self'", 'ws:', 'wss:', ...config.corsOrigins],
-        frameSrc: ["'self'"],
+        frameSrc: [
+          "'self'",
+          // allow embedding the AI assistant when the admin turns on «embed» mode
+          () => {
+            try {
+              const u = getSetting('ai_chat_mode') === 'embed' ? getSetting('ai_chat_url') : '';
+              return u ? new URL(u).origin : "'self'";
+            } catch {
+              return "'self'";
+            }
+          },
+        ],
         objectSrc: ["'none'"],
         workerSrc: ["'self'", 'blob:'],
       },
@@ -68,6 +81,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/companies', companyRoutes);
 app.use('/api/kb', kbRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Branding assets (logo)
 app.use('/branding', express.static(path.join(config.dataDir, 'branding'), { maxAge: '7d', immutable: true }));

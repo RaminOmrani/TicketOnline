@@ -176,6 +176,7 @@ export interface PublicConfig {
     password_login_enabled: boolean;
     status_url?: string;
     status_label?: string;
+    ai_chat?: { enabled: boolean; mode: 'api' | 'embed'; name: string; intro: string; url: string; max_turns: number };
   };
   departments: Department[];
   companies: Company[];

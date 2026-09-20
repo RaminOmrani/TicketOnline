@@ -28,6 +28,7 @@ const fallback: PublicConfig = {
     password_login_enabled: true,
     status_url: '',
     status_label: '',
+    ai_chat: { enabled: false, mode: 'api', name: 'میلی', intro: '', url: '', max_turns: 8 },
   },
   departments: [],
   companies: [],

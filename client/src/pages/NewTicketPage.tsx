@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Mic, Send, Info, Check, Search, Lightbulb, ChevronLeft, ChevronRight, HelpCircle, BookOpen, MessageSquarePlus, Building2, LifeBuoy, FileText, Eye } from 'lucide-react';
+import { Mic, Send, Info, Check, Search, Lightbulb, ChevronLeft, ChevronRight, HelpCircle, BookOpen, MessageSquarePlus, Building2, LifeBuoy, FileText, Eye, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
 import { faNum, formatBytes } from '@/lib/format';
@@ -15,8 +15,9 @@ import { useAttachments } from '@/components/thread/useAttachments';
 import { AttachButtons, DropOverlay, PendingList } from '@/components/thread/AttachmentPicker';
 import { VoiceRecorder } from '@/components/thread/VoiceRecorder';
 import type { Priority, User, KbArticle } from '@/lib/types';
+import { AiChatStep, type ChatMsg } from '@/components/AiChatStep';
 
-type Step = 'faq' | 'company' | 'dept' | 'form';
+type Step = 'faq' | 'ai' | 'company' | 'dept' | 'form';
 
 function useDebounced<T>(v: T, ms = 300) {
   const [d, setD] = useState(v);
@@ -28,7 +29,7 @@ function useDebounced<T>(v: T, ms = 300) {
 }
 
 /* ---------- Step 1: FAQ + knowledge base search ---------- */
-function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack }: { companyId: number; deptId: number; companyName?: string; deptName?: string; onContinue: () => void; onBack: () => void }) {
+function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack }: { companyId: number; deptId: number; companyName?: string; deptName?: string; onContinue: (articles: KbArticle[]) => void; onBack: () => void }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   // Articles of this department first, then company-wide, then general ones.
@@ -36,9 +37,10 @@ function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack 
   const { data: results, isFetching } = useQuery({ queryKey: ['kb', 'search', companyId, dq], queryFn: () => api.get<{ items: KbArticle[] }>('/kb', { q: dq, company_id: companyId, limit: 8 }), enabled: dq.trim().length >= 2 });
   const searching = dq.trim().length >= 2;
   const list = (searching ? results?.items : faq?.items) || [];
+  const aiEnabled = !!useConfig().settings.ai_chat?.enabled;
   // Nothing written for this department yet → go straight to the form.
   useEffect(() => {
-    if (faq && faq.items.length === 0) onContinue();
+    if (faq && faq.items.length === 0) onContinue([]);
   }, [faq]);
   if (isLoading || (faq && faq.items.length === 0)) return <div className="card p-6 text-center text-sm text-slate-400"><Spinner className="mx-auto h-5 w-5" /></div>;
 
@@ -101,7 +103,7 @@ function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack 
       <div className="mt-7 flex flex-col items-center gap-2 rounded-2xl border border-dashed border-brand/40 bg-brand/[0.04] p-5 text-center">
         <span className="text-sm font-bold">پاسخ خود را پیدا نکردید؟</span>
         <span className="text-xs text-slate-500">کارشناسان ما آماده پاسخ‌گویی هستند.</span>
-        <button type="button" className="btn-primary mt-2 px-6" onClick={onContinue}><MessageSquarePlus className="h-4 w-4" /> پاسخم را نگرفتم، تیکت ثبت می‌کنم</button>
+        <button type="button" className="btn-primary mt-2 px-6" onClick={() => onContinue(faq?.items || [])}><MessageSquarePlus className="h-4 w-4" /> {aiEnabled ? 'پاسخم را نگرفتم، از دستیار هوشمند می‌پرسم' : 'پاسخم را نگرفتم، تیکت ثبت می‌کنم'}</button>
       </div>
     </div>
   );
@@ -126,6 +128,9 @@ export default function NewTicketPage() {
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<{ message: string; field?: string }>({ message: '' });
+  const [aiTranscript, setAiTranscript] = useState<ChatMsg[]>([]);
+  const [scopedArticles, setScopedArticles] = useState<KbArticle[]>([]);
+  const aiEnabled = !isStaff && !!settings.ai_chat?.enabled;
   const [custQ, setCustQ] = useState('');
   const [customer, setCustomer] = useState<User | null>(null);
   const { data: custResults } = useQuery({ queryKey: ['customers-search', custQ], queryFn: () => api.get<{ items: User[] }>('/admin/customers', { q: custQ, per_page: 8 }), enabled: isStaff && custQ.length >= 2 });
@@ -175,6 +180,7 @@ export default function NewTicketPage() {
       if (product) form.append('product', product);
       form.append('body', body.trim());
       if (customer) form.append('customer_id', String(customer.id));
+      if (aiTranscript.length) form.append('ai_transcript', aiTranscript.map((m) => `${m.role === 'user' ? '👤 مشتری' : '🤖 دستیار'}: ${m.content}`).join('\n\n'));
       att.appendTo(form);
       const r = await api.upload('/tickets', form, setProgress);
       toast.success(`تیکت ${r.ticket.number} ثبت شد`);
@@ -194,6 +200,7 @@ export default function NewTicketPage() {
     ...(hasCompanyStep ? [{ key: 'company' as Step, label: 'شرکت', icon: <Building2 /> }] : []),
     { key: 'dept', label: 'بخش', icon: <LifeBuoy /> },
     ...(!isStaff ? [{ key: 'faq' as Step, label: 'راهنما', icon: <HelpCircle /> }] : []),
+    ...(aiEnabled ? [{ key: 'ai' as Step, label: 'دستیار هوشمند', icon: <Sparkles /> }] : []),
     { key: 'form', label: 'شرح درخواست', icon: <FileText /> },
   ];
   const stepIndex = steps.findIndex((s) => s.key === step);
@@ -231,7 +238,8 @@ export default function NewTicketPage() {
 
       <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
         <div className="min-w-0">
-          {step === 'faq' && <FaqStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} onContinue={() => setStep('form')} onBack={() => setStep('dept')} />}
+          {step === 'faq' && <FaqStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} onContinue={(arts) => { setScopedArticles(arts); setStep(aiEnabled ? 'ai' : 'form'); }} onBack={() => setStep('dept')} />}
+          {step === 'ai' && <AiChatStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} suggestions={scopedArticles} onContinue={(t) => { setAiTranscript(t); setStep('form'); }} onBack={() => setStep('dept')} />}
 
           {step === 'company' && (
             <div className="card p-5 sm:p-7 animate-fade-in">
@@ -388,7 +396,7 @@ export default function NewTicketPage() {
 
               {/* Sticky action bar: stays visible while the form scrolls */}
               <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center justify-between gap-2 rounded-b-2xl border-t border-slate-100 bg-white/90 px-5 py-3 backdrop-blur dark:border-slate-800 dark:bg-surface/90 sm:-mx-7 sm:-mb-7 sm:px-7">
-                <button type="button" className="btn-ghost" onClick={() => setStep(isStaff ? 'dept' : 'faq')} disabled={sending}><ChevronRight className="h-4 w-4" /> مرحله قبل</button>
+                <button type="button" className="btn-ghost" onClick={() => setStep(isStaff ? 'dept' : aiEnabled ? 'ai' : 'faq')} disabled={sending}><ChevronRight className="h-4 w-4" /> مرحله قبل</button>
                 <div className="flex items-center gap-2">
                   <button type="button" className="btn-secondary" onClick={() => navigate(-1)} disabled={sending}>انصراف</button>
                   <button className="btn-primary px-6" disabled={sending}>
@@ -416,6 +424,12 @@ export default function NewTicketPage() {
                 <dt className="text-slate-500">بخش</dt>
                 <dd className="flex items-center gap-1.5 font-medium">{department ? <><DeptIcon name={department.icon} className="h-4 w-4 text-brand" />{department.name}</> : <span className="text-slate-400">—</span>}</dd>
               </div>
+              {step === 'form' && aiTranscript.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">گفتگو با دستیار</dt>
+                  <dd className="text-xs text-slate-500">{faNum(aiTranscript.filter((m) => m.role === 'user').length)} پرسش (برای کارشناس پیوست می‌شود)</dd>
+                </div>
+              )}
               {step === 'form' && (
                 <div className="flex items-center justify-between gap-2">
                   <dt className="text-slate-500">اولویت</dt>

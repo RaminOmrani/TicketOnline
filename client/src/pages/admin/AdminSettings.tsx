@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Settings, Save, Upload, Trash2, Palette, FileUp, Mail, ShieldCheck, Ticket, MessageSquare, Send } from 'lucide-react';
+import { Settings, Save, Upload, Trash2, Palette, FileUp, Mail, ShieldCheck, Ticket, MessageSquare, Send, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
 import { useConfig } from '@/store/config';
@@ -26,6 +26,8 @@ export default function AdminSettings() {
   const [uploading, setUploading] = useState(false);
   const [testMobile, setTestMobile] = useState('');
   const [testing, setTesting] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState('');
   const logoRef = useRef<HTMLInputElement>(null);
   useEffect(() => data && setS(data.settings), [data]);
   if (isLoading || !s) return <PageLoader />;
@@ -127,6 +129,35 @@ export default function AdminSettings() {
         <Toggle checked={!!s.allow_registration} onChange={(v) => set('allow_registration', v)} label="ثبت‌نام آزاد مشتریان" description="در صورت غیرفعال بودن، فقط مدیر می‌تواند کاربر بسازد." />
         <Toggle checked={s.otp_login_enabled !== false} onChange={(v) => set('otp_login_enabled', v)} label="ورود با کد یک‌بارمصرف (OTP)" description="ارسال کد ۶ رقمی به موبایل (پیامک) یا ایمیل. برای پیامک، بخش «پیامک» همین صفحه را تنظیم کنید." />
         <Toggle checked={s.password_login_enabled !== false} onChange={(v) => set('password_login_enabled', v)} label="ورود با رمز عبور" description="اگر خاموش شود، فقط ورود با کد یک‌بارمصرف فعال است." />
+      </Section>
+
+      <Section icon={<Sparkles />} title="دستیار هوشمند (چت‌بات قبل از ثبت تیکت)">
+        <Toggle checked={!!s.ai_chat_enabled} onChange={(v) => set('ai_chat_enabled', v)} label="فعال باشد" description="پس از راهنما و سوالات متداول و قبل از فرم تیکت، مشتری با دستیار هوشمند گفتگو می‌کند. متن گفتگو به‌عنوان یادداشت داخلی به تیکت پیوست می‌شود." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="نحوه اتصال">
+            <select className="input" value={s.ai_chat_mode || 'api'} onChange={(e) => set('ai_chat_mode', e.target.value)}>
+              <option value="api">API — سرور تیکت به API دستیار وصل می‌شود (توصیه‌شده)</option>
+              <option value="embed">Embed — صفحه دستیار داخل مرحله چت نمایش داده می‌شود</option>
+            </select>
+          </Field>
+          <Field label="نام دستیار"><input className="input" value={s.ai_chat_name || ''} onChange={(e) => set('ai_chat_name', e.target.value)} placeholder="میلی" /></Field>
+          {s.ai_chat_mode === 'embed' ? (
+            <Field label="آدرس صفحه دستیار" hint="مثلاً https://aiassist.softmiliac.com — آن سایت باید اجازه نمایش در iframe از support.softmiliac.com را بدهد."><input className="input ltr" value={s.ai_chat_url || ''} onChange={(e) => set('ai_chat_url', e.target.value)} dir="ltr" /></Field>
+          ) : (
+            <>
+              <Field label="آدرس API دستیار" hint="POST با بدنه JSON شامل messages[{role,content}]؛ پاسخ JSON با کلید reply (یا answer/choices[0].message.content)."><input className="input ltr" value={s.ai_chat_api_url || ''} onChange={(e) => set('ai_chat_api_url', e.target.value)} dir="ltr" placeholder="https://aiassist.softmiliac.com/api/chat" /></Field>
+              <Field label="کلید API (اختیاری)" hint="در هدر Authorization: Bearer و X-API-Key ارسال می‌شود."><input className="input ltr" type="password" autoComplete="new-password" value={s.ai_chat_api_key || ''} onChange={(e) => set('ai_chat_api_key', e.target.value)} dir="ltr" /></Field>
+              <Field label="حداکثر پرسش در هر گفتگو"><input className="input ltr" type="number" min={1} max={50} value={s.ai_chat_max_turns ?? 8} onChange={(e) => set('ai_chat_max_turns', Number(e.target.value))} /></Field>
+            </>
+          )}
+        </div>
+        <Field label="متن خوش‌آمد دستیار"><textarea className="input min-h-[70px]" value={s.ai_chat_intro || ''} onChange={(e) => set('ai_chat_intro', e.target.value)} /></Field>
+        {s.ai_chat_mode !== 'embed' && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 dark:border-slate-700">
+            <button className="btn-secondary" disabled={aiTesting} onClick={async () => { setAiTesting(true); setAiTestResult(''); try { const r = await api.post('/ai/test', {}); setAiTestResult(`✅ پاسخ در ${r.ms} میلی‌ثانیه: «${r.reply}»`); } catch (e: any) { setAiTestResult('❌ ' + e.message); } finally { setAiTesting(false); } }}>{aiTesting ? <Spinner className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />} تست اتصال (ابتدا ذخیره کنید)</button>
+            {aiTestResult && <span className="text-xs">{aiTestResult}</span>}
+          </div>
+        )}
       </Section>
 
       <Section icon={<Mail />} title="کانال‌های اطلاع‌رسانی">
