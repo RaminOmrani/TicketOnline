@@ -5,3 +5,4 @@ server/data/
 *.log
 .DS_Store
 /tmp/
+scratch-shots/
