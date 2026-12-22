@@ -196,7 +196,8 @@ knowledge files live **only** there and are managed in its `/admin` panel; this 
 - Errors: customers get a generic Persian message; `/api/ai/test` returns the real cause for the admin (`AssistantError.detail`).
 - mode `embed`: iframe of `ai_chat_url?embed=1&company=…&department=…`; CSP `frame-src` is extended dynamically; the assistant site must allow `frame-ancestors https://support.softmiliac.com`.
 - Transcript is attached to the created ticket as an internal note (staff only).
-- The assistant's endpoint exists. **Pending (owner, on the server)**: put a key in `INTEGRATION_API_KEYS` of `/opt/aiassist/.env`, enter the same key in our panel, press «تست اتصال», enable.
+- Connected in production (test passed 2026-12-22). The owner keeps every knowledge file visible to customers; the assistant's customer
+  prompt forbids passwords and access codes (`_CUSTOMER_SECRETS_RULE` in its `app/prompts.py`). Never send `metadata.audience: internal` for customers.
 
 ## 9. Git / branches
 
@@ -221,6 +222,6 @@ knowledge files live **only** there and are managed in its `/admin` panel; this 
 
 - Merge branch → `main`.
 - Owner to upload remaining logos (done for all four) and set per-company colours if desired; CRM may reuse the Millionaire logo.
-- Melli Payamak: the 5 patterns are approved (bodyIds in `docs/HANDOFF-FA.md`); owner enters them plus the API key in the panel, then test send.
-- Connect the AI assistant: shared key + enable in panel (see §8). In the assistant's panel set audience and product for every file.
+- Melli Payamak: connected, login-code pattern received in a real test; the other 4 patterns are still to be seen in a real ticket.
+- AI assistant is connected; owner still checks the no-password answers as a customer and sets the product of every knowledge file.
 - Optional future: agent-side AI reply suggestions, customer satisfaction reports per company, email inbound (reply-by-email), push notifications (PWA).
