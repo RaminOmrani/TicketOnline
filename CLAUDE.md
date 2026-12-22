@@ -218,6 +218,6 @@ knowledge files live **only** there and are managed in its `/admin` panel; this 
 
 - Merge branch → `main`.
 - Owner to upload remaining logos (done for all four) and set per-company colours if desired; CRM may reuse the Millionaire logo.
-- Melli Payamak: owner must register the 5 pattern texts (README table) and enter bodyIds in the panel; then test send.
+- Melli Payamak: the 5 patterns are approved (bodyIds in `docs/HANDOFF-FA.md`); owner enters them plus the API key in the panel, then test send.
 - Connect the AI assistant: shared key + enable in panel (see §8). In the assistant's panel set audience and product for every file.
 - Optional future: agent-side AI reply suggestions, customer satisfaction reports per company, email inbound (reply-by-email), push notifications (PWA).

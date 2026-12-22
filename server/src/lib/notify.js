@@ -128,9 +128,26 @@ async function sendKavenegar(mobile, text) {
   const params = new URLSearchParams({ receptor: mobile, message: text });
   if (c.sender) params.set('sender', c.sender);
   const res = await fetch(url, { method: 'POST', body: params, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  return res.ok;
+  if (res.ok) return;
+  const data = await res.json().catch(() => ({}));
+  throw new Error(data.return?.message || `خطای ${res.status}`);
 }
 
+/** Console API: only a recId means "sent". `status` carries the reason when it was not. */
+function consoleResult(res, data, label) {
+  if (res.ok && Number(data.recId) > 0) return;
+  console.error(`melipayamak ${label} failed:`, res.status, data);
+  throw new Error([data.status, data.message, data.error].find((v) => typeof v === 'string' && v.trim()) || `خطای ${res.status}`);
+}
+
+/** Legacy REST API: RetStatus 1 means "sent". */
+function restResult(res, data, label) {
+  if (res.ok && Number(data.RetStatus) === 1) return;
+  console.error(`melipayamak REST ${label} failed:`, res.status, data);
+  throw new Error([data.StrRetStatus, data.Value].filter(Boolean).join(' ') || `خطای ${res.status}`);
+}
+
+/** Resolves when the provider accepted the message, throws with the provider's reason otherwise. */
 async function sendMelipayamak(mobile, text, tpl) {
   const c = smsConfig();
   const bodyId = tpl?.template ? templateId(tpl.template) : null;
@@ -143,9 +160,7 @@ async function sendMelipayamak(mobile, text, tpl) {
       body: JSON.stringify({ bodyId: Number(bodyId), to: mobile, args }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && (data.recId || data.status)) return true;
-    console.error('melipayamak pattern send failed:', res.status, data);
-    return false;
+    return consoleResult(res, data, 'pattern send');
   }
   // 2) Pattern send through the legacy REST API (username/password)
   if (bodyId && c.username && c.password) {
@@ -155,9 +170,7 @@ async function sendMelipayamak(mobile, text, tpl) {
       body: JSON.stringify({ username: c.username, password: c.password, text: args.join(';'), to: mobile, bodyId: Number(bodyId) }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && Number(data.RetStatus) === 1) return true;
-    console.error('melipayamak REST pattern send failed:', res.status, data);
-    return false;
+    return restResult(res, data, 'pattern send');
   }
   // 3) Plain text (requires a dedicated sender line)
   if (c.apiKey) {
@@ -167,9 +180,7 @@ async function sendMelipayamak(mobile, text, tpl) {
       body: JSON.stringify({ from: c.sender || undefined, to: mobile, text }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && (data.recId || data.status)) return true;
-    console.error('melipayamak simple send failed:', res.status, data);
-    return false;
+    return consoleResult(res, data, 'simple send');
   }
   if (c.username && c.password) {
     const res = await fetch('https://rest.payamak-panel.com/api/SendSMS/SendSMS', {
@@ -178,20 +189,22 @@ async function sendMelipayamak(mobile, text, tpl) {
       body: JSON.stringify({ username: c.username, password: c.password, from: c.sender, to: mobile, text }),
     });
     const data = await res.json().catch(() => ({}));
-    return res.ok && Number(data.RetStatus) === 1;
+    return restResult(res, data, 'simple send');
   }
-  return false;
 }
 
-export async function sendSms(mobile, text, tpl = null) {
+/** Never throws; `onError` receives the provider's reason (used by the admin test button). */
+export async function sendSms(mobile, text, tpl = null, onError = null) {
   if (!mobile || !smsEnabled()) {
     if (!config.isProd && mobile) console.log(`[sms:disabled] to=${mobile}: ${text}${tpl ? ` (template ${tpl.template}: ${JSON.stringify(tpl.args)})` : ''}`);
     return false;
   }
   try {
-    if (smsConfig().provider === 'melipayamak') return await sendMelipayamak(mobile, text, tpl);
-    return await sendKavenegar(mobile, text);
+    if (smsConfig().provider === 'melipayamak') await sendMelipayamak(mobile, text, tpl);
+    else await sendKavenegar(mobile, text);
+    return true;
   } catch (e) {
+    onError?.(e.cause?.code ? `اتصال به سرور پیامک برقرار نشد (${e.cause.code})` : e.message);
     console.error('sms send failed:', e.message);
     return false;
   }

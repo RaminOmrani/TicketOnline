@@ -417,8 +417,9 @@ router.post('/settings/sms-test', validate(z.object({ mobile: str(10, 20), templ
   const key = req.body.template || 'otp';
   const arg = key === 'otp' ? '123456' : 'MLN-1001';
   const text = SMS_TEMPLATES[key].text.replace('{0}', arg);
-  const ok = await sendSms(mobile, text, { template: key, args: [arg] });
-  if (!ok) return res.status(502).json({ error: 'ارسال ناموفق بود. کلید API، کد الگو و اعتبار پنل را بررسی کنید (جزئیات در لاگ سرور).' });
+  let reason = '';
+  const ok = await sendSms(mobile, text, { template: key, args: [arg] }, (r) => { reason = r; });
+  if (!ok) return res.status(502).json({ error: `ارسال ناموفق بود${reason ? `. پاسخ سرویس پیامک: ${reason}` : ''}. کلید API، کد الگو و اعتبار پنل را بررسی کنید.` });
   res.json({ ok: true, used_template: !!smsConfig().templates[key] });
 }));
 
