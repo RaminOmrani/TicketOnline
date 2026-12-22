@@ -47,7 +47,7 @@ export function smsConfig() {
 export const smsEnabled = () => {
   const c = smsConfig();
   if (c.provider === 'kavenegar') return !!c.apiKey;
-  if (c.provider === 'melipayamak') return !!c.apiKey || !!(c.username && c.password);
+  if (c.provider === 'melipayamak') return !!c.apiKey || !!(c.username && c.password); // username + apiKey is fine too
   return false;
 };
 
@@ -140,11 +140,45 @@ function consoleResult(res, data, label) {
   throw new Error([data.status, data.message, data.error].find((v) => typeof v === 'string' && v.trim()) || `خطای ${res.status}`);
 }
 
-/** Legacy REST API: RetStatus 1 means "sent". */
-function restResult(res, data, label) {
-  if (res.ok && Number(data.RetStatus) === 1) return;
-  console.error(`melipayamak REST ${label} failed:`, res.status, data);
-  throw new Error([data.StrRetStatus, data.Value].filter(Boolean).join(' ') || `خطای ${res.status}`);
+/** Web-service error codes (same table as the clinic project, taken from Melli Payamak's docs). */
+const WS_ERRORS = {
+  '-110': 'ملی‌پیامک به‌جای رمز، کلید API وب‌سرویس را می‌خواهد. کلید را در کادر رمز بگذارید',
+  '-109': 'IP سرور باید در پنل ملی‌پیامک (بخش امنیت) مجاز شود',
+  '-108': 'IP سرور به‌دلیل تلاش‌های ناموفق مسدود شده است',
+  '-10': 'ارسال لینک در متغیرهای الگو ممنوع است',
+  '-7': 'خطایی در شماره فرستنده رخ داده است',
+  '-6': 'خطای داخلی ملی‌پیامک',
+  '-5': 'متغیرها با الگوی ثبت‌شده همخوانی ندارند',
+  '-4': 'کد الگو اشتباه است یا هنوز تأیید نشده',
+  '-3': 'خط ارسالی در سیستم تعریف نشده است',
+  '-2': 'هر بار فقط یک شماره مجاز است',
+  '-1': 'دسترسی وب‌سرویس غیرفعال است. با پشتیبانی ملی‌پیامک تماس بگیرید',
+  0: 'نام کاربری یا رمز اشتباه است',
+  2: 'اعتبار کافی نیست',
+  3: 'محدودیت در ارسال روزانه',
+  4: 'محدودیت در حجم ارسال',
+  5: 'شماره فرستنده معتبر نیست',
+  6: 'سامانه ملی‌پیامک در حال به‌روزرسانی است',
+  7: 'متن حاوی کلمه فیلترشده است',
+  9: 'ارسال از خطوط عمومی با وب‌سرویس ممکن نیست',
+  10: 'کاربر فعال نیست',
+  11: 'ارسال نشد',
+  12: 'مدارک کاربر کامل نیست',
+  14: 'متن حاوی لینک است',
+  18: 'شماره موبایل معتبر نیست',
+  19: 'سقف ارسال روزانه وب‌سرویس پر شده است',
+  35: 'شماره در لیست سیاه است',
+};
+
+/** Web service (username + password/key). A long numeric Value is the recId; a short one is an error code. */
+async function webService(method, fields) {
+  const res = await fetch(`https://rest.payamak-panel.com/api/SendSMS/${method}`, { method: 'POST', body: new URLSearchParams(fields) });
+  const data = await res.json().catch(() => ({}));
+  const value = String(data.Value ?? '').trim();
+  const status = String(data.RetStatus ?? '').trim();
+  if (res.ok && (/^\d{10,}$/.test(value) || (status === '1' && !(value in WS_ERRORS)))) return;
+  console.error(`melipayamak ${method} failed:`, res.status, data);
+  throw new Error(WS_ERRORS[value] || WS_ERRORS[status] || data.StrRetStatus || `خطای ${res.status}`);
 }
 
 /** Resolves when the provider accepted the message, throws with the provider's reason otherwise. */
@@ -152,45 +186,25 @@ async function sendMelipayamak(mobile, text, tpl) {
   const c = smsConfig();
   const bodyId = tpl?.template ? templateId(tpl.template) : null;
   const args = (tpl?.args || []).map(cleanArg);
-  // 1) Pattern send through the shared service (no dedicated line needed)
-  if (bodyId && c.apiKey) {
-    const res = await fetch(`https://console.melipayamak.com/api/send/shared/${encodeURIComponent(c.apiKey)}`, {
+  // 1) Web service, the way the owner's other projects (Zistino, clinic, CRM) connect. Chosen whenever a username is
+  //    set; Melli Payamak accepts either the panel password or the web-service API key in the password field.
+  if (c.username) {
+    const auth = { username: c.username, password: c.password || c.apiKey };
+    if (!auth.password) throw new Error('رمز یا کلید وب‌سرویس وارد نشده است');
+    if (bodyId) return webService('BaseServiceNumber', { ...auth, text: args.join(';'), to: mobile, bodyId });
+    return webService('SendSMS', { ...auth, from: c.sender, to: mobile, text, isflash: 'false' });
+  }
+  // 2) Console API: its token is a different one from the web-service key.
+  const consoleSend = async (kind, body) => {
+    const res = await fetch(`https://console.melipayamak.com/api/send/${kind}/${encodeURIComponent(c.apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bodyId: Number(bodyId), to: mobile, args }),
+      body: JSON.stringify(body),
     });
-    const data = await res.json().catch(() => ({}));
-    return consoleResult(res, data, 'pattern send');
-  }
-  // 2) Pattern send through the legacy REST API (username/password)
-  if (bodyId && c.username && c.password) {
-    const res = await fetch('https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: c.username, password: c.password, text: args.join(';'), to: mobile, bodyId: Number(bodyId) }),
-    });
-    const data = await res.json().catch(() => ({}));
-    return restResult(res, data, 'pattern send');
-  }
-  // 3) Plain text (requires a dedicated sender line)
-  if (c.apiKey) {
-    const res = await fetch(`https://console.melipayamak.com/api/send/simple/${encodeURIComponent(c.apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: c.sender || undefined, to: mobile, text }),
-    });
-    const data = await res.json().catch(() => ({}));
-    return consoleResult(res, data, 'simple send');
-  }
-  if (c.username && c.password) {
-    const res = await fetch('https://rest.payamak-panel.com/api/SendSMS/SendSMS', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: c.username, password: c.password, from: c.sender, to: mobile, text }),
-    });
-    const data = await res.json().catch(() => ({}));
-    return restResult(res, data, 'simple send');
-  }
+    return consoleResult(res, await res.json().catch(() => ({})), `${kind} send`);
+  };
+  if (bodyId) return consoleSend('shared', { bodyId: Number(bodyId), to: mobile, args });
+  return consoleSend('simple', { from: c.sender || undefined, to: mobile, text });
 }
 
 /** Never throws; `onError` receives the provider's reason (used by the admin test button). */

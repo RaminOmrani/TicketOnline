@@ -394,7 +394,7 @@ const settingsSchema = z.object({
   sms_provider: z.enum(['', 'melipayamak', 'kavenegar']).optional(),
   sms_api_key: z.string().trim().max(200).optional(),
   sms_username: z.string().trim().max(100).optional(),
-  sms_password: z.string().trim().max(100).optional(),
+  sms_password: z.string().trim().max(200).optional(),
   sms_sender: z.string().trim().max(30).optional(),
   sms_templates: z.object({ otp: z.string().trim().max(20), ticket_created: z.string().trim().max(20), ticket_reply: z.string().trim().max(20), ticket_resolved: z.string().trim().max(20), ticket_assigned: z.string().trim().max(20) }).partial().optional(),
   sla_priority_multiplier: z.object({ low: z.number().positive(), normal: z.number().positive(), high: z.number().positive(), urgent: z.number().positive() }).optional(),
@@ -413,13 +413,13 @@ router.put('/settings', validate(settingsSchema), (req, res) => {
 router.post('/settings/sms-test', validate(z.object({ mobile: str(10, 20), template: z.enum(['otp', 'ticket_created', 'ticket_reply', 'ticket_resolved', 'ticket_assigned']).optional() })), asyncHandler(async (req, res) => {
   const mobile = normalizeMobile(req.body.mobile);
   if (!mobile) return res.status(400).json({ error: 'شماره موبایل معتبر نیست.' });
-  if (!smsEnabled()) return res.status(400).json({ error: 'پیامک فعال نیست. ارائه‌دهنده و کلید API را ذخیره کنید.' });
+  if (!smsEnabled()) return res.status(400).json({ error: 'پیامک فعال نیست. ارائه‌دهنده، نام کاربری و رمز یا کلید را وارد و ذخیره کنید.' });
   const key = req.body.template || 'otp';
   const arg = key === 'otp' ? '123456' : 'MLN-1001';
   const text = SMS_TEMPLATES[key].text.replace('{0}', arg);
   let reason = '';
   const ok = await sendSms(mobile, text, { template: key, args: [arg] }, (r) => { reason = r; });
-  if (!ok) return res.status(502).json({ error: `ارسال ناموفق بود${reason ? `. پاسخ سرویس پیامک: ${reason}` : ''}. کلید API، کد الگو و اعتبار پنل را بررسی کنید.` });
+  if (!ok) return res.status(502).json({ error: `ارسال ناموفق بود${reason ? `. پاسخ سرویس پیامک: ${reason}` : ''}.` });
   res.json({ ok: true, used_template: !!smsConfig().templates[key] });
 }));
 

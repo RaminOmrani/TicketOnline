@@ -177,15 +177,15 @@ export default function AdminSettings() {
               <option value="kavenegar">کاوه‌نگار (kavenegar.com)</option>
             </select>
           </Field>
-          <Field label="کلید API" hint={s.sms_provider === 'melipayamak' ? 'کنسول ملی‌پیامک → منوی کاربری → «کلید API»' : 'از پنل ارائه‌دهنده'}>
-            <input className="input ltr" type="password" autoComplete="new-password" value={s.sms_api_key || ''} onChange={(e) => set('sms_api_key', e.target.value)} dir="ltr" placeholder={data.channels.sms_env?.api_key ? '(از فایل .env خوانده می‌شود)' : ''} />
-          </Field>
           {s.sms_provider === 'melipayamak' && (
             <>
-              <Field label="نام کاربری وب‌سرویس (اختیاری)" hint="فقط اگر به‌جای کلید API از وب‌سرویس قدیمی استفاده می‌کنید."><input className="input ltr" value={s.sms_username || ''} onChange={(e) => set('sms_username', e.target.value)} dir="ltr" /></Field>
-              <Field label="رمز وب‌سرویس (اختیاری)"><input className="input ltr" type="password" autoComplete="new-password" value={s.sms_password || ''} onChange={(e) => set('sms_password', e.target.value)} dir="ltr" /></Field>
+              <Field label="نام کاربری ملی‌پیامک" hint="همان نام کاربری ورود به پنل ملی‌پیامک؛ مثل زیستینو، ذهن سبز و CRM."><input className="input ltr" name="sms-username" autoComplete="off" value={s.sms_username || ''} onChange={(e) => set('sms_username', e.target.value)} dir="ltr" placeholder={data.channels.sms_env?.username || ''} /></Field>
+              <Field label="رمز یا کلید وب‌سرویس" hint="رمز ورود به پنل ملی‌پیامک یا کلید API وب‌سرویس آن."><input className="input ltr" type="password" autoComplete="new-password" value={s.sms_password || ''} onChange={(e) => set('sms_password', e.target.value)} dir="ltr" /></Field>
             </>
           )}
+          <Field label={s.sms_provider === 'melipayamak' ? 'کلید کنسول (اختیاری)' : 'کلید API'} hint={s.sms_provider === 'melipayamak' ? 'فقط اگر نام کاربری را خالی می‌گذارید: توکن console.melipayamak.com' : 'از پنل ارائه‌دهنده'}>
+            <input className="input ltr" type="password" autoComplete="new-password" value={s.sms_api_key || ''} onChange={(e) => set('sms_api_key', e.target.value)} dir="ltr" placeholder={data.channels.sms_env?.api_key ? '(از فایل .env خوانده می‌شود)' : ''} />
+          </Field>
           <Field label="شماره خط ارسال" hint="فقط برای ارسال متن آزاد لازم است؛ ارسال با الگو به خط اختصاصی نیاز ندارد."><input className="input ltr" value={s.sms_sender || ''} onChange={(e) => set('sms_sender', e.target.value)} dir="ltr" placeholder="مثلاً 3000xxxx" /></Field>
         </div>
 

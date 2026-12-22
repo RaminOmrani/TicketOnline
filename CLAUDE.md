@@ -178,6 +178,9 @@ Ops/notifications:
 - SMS provider: Melli Payamak (pattern/bodyId send, templates in `notify.js` SMS_TEMPLATES and README) or Kavenegar.
   All SMS settings editable in admin panel (settings keys `sms_*`), env is fallback. Pattern texts contain no links
   (the provider rejects them); keep `SMS_TEMPLATES` and the README table identical.
+- Melli Payamak auth: a set username means the web service (`rest.payamak-panel.com`, `BaseServiceNumber`, form fields; password field takes
+  the panel password **or** the web-service API key), same as the owner's Zistino/clinic/CRM projects. The console token is a different key
+  and is used only when no username is set.
 - Admin panel also holds: status page link (`status_url`), AI assistant settings (`ai_chat_*`), OTP/password login toggles.
 
 ## 8. AI assistant integration (aiassist.softmiliac.com)
