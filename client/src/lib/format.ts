@@ -172,13 +172,14 @@ export function renderMarkdown(md: string): string {
         out.push('<ul>');
       }
       out.push(`<li>${inline(m[1])}</li>`);
-    } else if ((m = line.match(/^\d+[.)]\s+(.*)/))) {
+    } else if ((m = line.match(/^(\d+)[.)]\s+(.*)/))) {
       if (list !== 'ol') {
         closeList();
         list = 'ol';
-        out.push('<ol>');
+        // steps separated by blank lines or sub-bullets keep their own number
+        out.push(`<ol start="${m[1]}">`);
       }
-      out.push(`<li>${inline(m[1])}</li>`);
+      out.push(`<li>${inline(m[2])}</li>`);
     } else {
       closeList();
       out.push(`<p>${inline(line)}</p>`);

@@ -216,7 +216,8 @@ body {
     @apply mr-5 list-disc;
   }
   .prose-fa ol {
-    @apply mr-5 list-decimal;
+    @apply mr-5;
+    list-style-type: persian;
   }
   .prose-fa blockquote {
     @apply my-3 border-r-4 border-brand/40 bg-brand/5 px-4 py-2 rounded-l-xl;

@@ -152,7 +152,12 @@ Customer-facing:
 - Ticket list: portal-style table (like hub.iranserver.com): number, title, company/product, department,
   created, last update, status (+customer/assignee for staff). Whole row clickable, column headers sort.
 - New-ticket wizard order: company → department → guide/FAQ scoped to that department → (AI assistant, if enabled) → form
-  with sticky action bar. FAQ step auto-skips when the department has no articles.
+  with sticky action bar. The guide step lists the department's FAQ and, when the assistant is connected in `api` mode,
+  its search box also asks the assistant's knowledge files («پاسخ از راهنماها»). That question/answer carries over into the
+  chat step and then the ticket (draft subject/body for the customer, full transcript as a staff-only note). The guide step
+  auto-skips only when the department has no articles **and** there is no `api`-mode assistant to search.
+- Never show customers raw excerpts or file names from the assistant's knowledge files (they contain passwords/SQL for
+  staff). Only the assistant's written answer, produced with its customer prompt, is shown.
 - Knowledge base: articles belong to a company (or «عمومی») and optionally a department; guide page has company filter.
 - Dashboard: 2×2 company tiles that expand into departments; simple recent-ticket list; no "امکانات ارسال"/working-hours cards;
   no "new ticket" button in the top bar (sidebar + dashboard only).
@@ -176,13 +181,18 @@ Ops/notifications:
 
 ## 8. AI assistant integration (aiassist.softmiliac.com)
 
-The owner has a separate Claude-built AI assistant (its code lives in another session/repo, not here).
-This project only *connects* to it. Settings → «دستیار هوشمند»:
+The assistant is a separate project: repo `RaminOmrani/AI-Help` (FastAPI, deployed from branch
+`claude/ai-support-assistant-grtf7b`, same VPS, `/opt/aiassist`). Its `AGENTS.md` and `API.md` describe it. The PDF/Word
+knowledge files live **only** there and are managed in its `/admin` panel; this project only *connects* to it. Settings → «دستیار هوشمند»:
 - mode `api`: `POST ai_chat_api_url` with `{ messages:[{role,content}], message, history, stream:false, metadata:{source,user_name,company,company_slug,department,department_slug} }`,
   header `Authorization: Bearer <ai_chat_api_key>` and `X-API-Key`. Reply parsed from `reply | answer | response | output | text | message | content | choices[0].message.content | content[0].text`.
+- Upstream limits to respect: replies up to ~12k characters, not streamed, allow ≥120s. It scopes the search by
+  `company_slug`; our slugs `millionaire`, `crm`, `menuclub`, `shop-mojahaz` all resolve there (via `app/products.py` aliases).
+  A new company needs a line in that file, otherwise the search runs over every product.
+- Errors: customers get a generic Persian message; `/api/ai/test` returns the real cause for the admin (`AssistantError.detail`).
 - mode `embed`: iframe of `ai_chat_url?embed=1&company=…&department=…`; CSP `frame-src` is extended dynamically; the assistant site must allow `frame-ancestors https://support.softmiliac.com`.
 - Transcript is attached to the created ticket as an internal note (staff only).
-- **Pending**: the assistant side must expose the endpoint above (ask in that project), then the owner enters URL + key and enables it.
+- The assistant's endpoint exists. **Pending (owner, on the server)**: put a key in `INTEGRATION_API_KEYS` of `/opt/aiassist/.env`, enter the same key in our panel, press «تست اتصال», enable.
 
 ## 9. Git / branches
 
@@ -208,5 +218,5 @@ This project only *connects* to it. Settings → «دستیار هوشمند»:
 - Merge branch → `main`.
 - Owner to upload remaining logos (done for all four) and set per-company colours if desired; CRM may reuse the Millionaire logo.
 - Melli Payamak: owner must register the 5 pattern texts (README table) and enter bodyIds in the panel; then test send.
-- AI assistant endpoint on the aiassist side (see §8), then enable in panel.
+- Connect the AI assistant: shared key + enable in panel (see §8). In the assistant's panel set audience and product for every file.
 - Optional future: agent-side AI reply suggestions, customer satisfaction reports per company, email inbound (reply-by-email), push notifications (PWA).

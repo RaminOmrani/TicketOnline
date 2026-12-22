@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS = {
   ai_chat_name: 'میلی',
   ai_chat_intro: 'سلام! من دستیار هوشمند میلیونر هستم. سوالت را بپرس؛ اگر پاسخ نگرفتی، همین‌جا تیکت ثبت کن تا کارشناس پاسخ بدهد.',
   ai_chat_url: 'https://aiassist.softmiliac.com',
-  ai_chat_api_url: '',
+  ai_chat_api_url: 'https://aiassist.softmiliac.com/api/chat',
   ai_chat_api_key: '',
   ai_chat_max_turns: 8,
   notify_new_ticket_all_dept_agents: true,

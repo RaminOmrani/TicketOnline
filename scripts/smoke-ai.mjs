@@ -68,9 +68,15 @@ console.log('→ enable in api mode against mock');
   });
   ok(over.status === 400 && over.data?.limit_reached === true, 'turn limit enforced', over);
 
+  // aiassist replies can be ~12k characters and come back as history on the next question
+  const long = await api('/ai/chat', { method: 'POST', body: { messages: [{ role: 'user', content: '۱' }, { role: 'assistant', content: 'گام '.repeat(3000) }, { role: 'user', content: '۲' }] } });
+  ok(long.status === 200, 'follow-up after a very long reply accepted', long);
+
   await api('/admin/settings', { method: 'PUT', body: { ai_chat_api_key: 'wrong-key' } });
   const bad = await api('/ai/chat', { method: 'POST', body: { messages: [{ role: 'user', content: 'x' }] } });
-  ok(bad.status === 502, 'backend 401 surfaces as 502', bad.status);
+  ok(bad.status === 502 && /تیکت ثبت کنید/.test(bad.data?.error || ''), 'backend 401 → 502 with a customer-safe message', bad);
+  const badTest = await api('/ai/test', { method: 'POST', body: {} });
+  ok(badTest.status === 502 && /کلید API/.test(badTest.data?.error || ''), 'admin test names the real cause', badTest);
 }
 
 console.log('→ embed mode');

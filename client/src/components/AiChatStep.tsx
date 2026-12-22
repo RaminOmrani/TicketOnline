@@ -5,10 +5,26 @@ import { api } from '@/lib/api';
 import { useConfig } from '@/store/config';
 import { useAuth } from '@/store/auth';
 import { Spinner } from '@/components/ui';
-import { linkify } from '@/lib/format';
+import { faNum, linkify, renderMarkdown } from '@/lib/format';
 import type { KbArticle } from '@/lib/types';
 
 export type ChatMsg = { role: 'user' | 'assistant'; content: string };
+
+/** Appends a question; retrying one that never got an answer does not repeat it. */
+export function withQuestion(messages: ChatMsg[], content: string): ChatMsg[] {
+  const last = messages[messages.length - 1];
+  return last?.role === 'user' && last.content === content ? messages : [...messages, { role: 'user', content }];
+}
+
+/** False once unmounted, so a slow assistant reply cannot overwrite a conversation that moved on. */
+export function useAlive() {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  return alive;
+}
 
 interface Props {
   companyId: number;
@@ -16,7 +32,10 @@ interface Props {
   companyName?: string;
   deptName?: string;
   suggestions?: KbArticle[];
-  onContinue: (transcript: ChatMsg[]) => void;
+  /** Owned by the wizard: starts with what was asked in the guide step and ends up on the ticket. */
+  messages: ChatMsg[];
+  onMessages: (m: ChatMsg[]) => void;
+  onContinue: () => void;
   onBack: () => void;
 }
 
@@ -24,18 +43,18 @@ interface Props {
  * Step «دستیار هوشمند»: the customer chats with the AI assistant (proxied by the
  * ticket server, or the aiassist site embedded) before opening a ticket.
  */
-export function AiChatStep({ companyId, deptId, companyName, deptName, suggestions = [], onContinue, onBack }: Props) {
+export function AiChatStep({ companyId, deptId, companyName, deptName, suggestions = [], messages, onMessages: setMessages, onContinue, onBack }: Props) {
   const { settings } = useConfig();
   const { user } = useAuth();
   const ai = settings.ai_chat!;
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [limit, setLimit] = useState(false);
+  const alive = useAlive();
   const listRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const userTurns = messages.filter((m) => m.role === 'user').length;
+  const limit = !busy && userTurns >= ai.max_turns;
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
@@ -46,19 +65,19 @@ export function AiChatStep({ companyId, deptId, companyName, deptName, suggestio
     if (!content || busy) return;
     setInput('');
     setError('');
-    const next: ChatMsg[] = [...messages, { role: 'user', content }];
+    const next = withQuestion(messages, content);
     setMessages(next);
     setBusy(true);
     try {
       const r = await api.post<{ reply: string; turns_left: number }>('/ai/chat', { messages: next, company_id: companyId || undefined, department_id: deptId || undefined });
-      setMessages([...next, { role: 'assistant', content: r.reply }]);
-      if (r.turns_left <= 0) setLimit(true);
+      if (alive.current) setMessages([...next, { role: 'assistant', content: r.reply }]);
     } catch (e: any) {
-      setError(e.message || 'خطا در ارتباط با دستیار');
-      if (e.limit_reached) setLimit(true);
+      if (alive.current) setError(e.message || 'خطا در ارتباط با دستیار');
     } finally {
-      setBusy(false);
-      setTimeout(() => taRef.current?.focus(), 50);
+      if (alive.current) {
+        setBusy(false);
+        setTimeout(() => taRef.current?.focus(), 50);
+      }
     }
   };
 
@@ -82,7 +101,7 @@ export function AiChatStep({ companyId, deptId, companyName, deptName, suggestio
         <iframe src={src} title={ai.name} className="h-[560px] w-full bg-transparent" allow="clipboard-write; microphone" />
         <div className="flex flex-col items-center gap-2 border-t border-dashed border-brand/40 bg-brand/[0.04] p-4 text-center">
           <span className="text-sm font-bold">پاسخ خود را پیدا نکردید؟</span>
-          <button type="button" className="btn-primary px-6" onClick={() => onContinue([])}><MessageSquarePlus className="h-4 w-4" /> پاسخم را نگرفتم، تیکت ثبت می‌کنم</button>
+          <button type="button" className="btn-primary px-6" onClick={onContinue}><MessageSquarePlus className="h-4 w-4" /> پاسخم را نگرفتم، تیکت ثبت می‌کنم</button>
         </div>
       </div>
     );
@@ -100,7 +119,7 @@ export function AiChatStep({ companyId, deptId, companyName, deptName, suggestio
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          {messages.length > 0 && <button type="button" className="btn-ghost btn-sm" onClick={() => { setMessages([]); setLimit(false); setError(''); }}><RotateCcw className="h-3.5 w-3.5" /> گفتگوی جدید</button>}
+          {messages.length > 0 && <button type="button" className="btn-ghost btn-sm" onClick={() => { setMessages([]); setError(''); }}><RotateCcw className="h-3.5 w-3.5" /> گفتگوی جدید</button>}
           <button type="button" className="btn-secondary btn-sm" onClick={onBack}>{deptName} <span className="text-brand">· تغییر</span></button>
         </div>
       </div>
@@ -129,7 +148,9 @@ export function AiChatStep({ companyId, deptId, companyName, deptName, suggestio
             <div className={clsx('max-w-[85%] sm:max-w-[75%]')}>
               <div className={clsx('mb-1 text-[11px] text-slate-400', m.role === 'user' ? 'text-end' : 'text-start')}>{m.role === 'user' ? user?.name || 'شما' : ai.name}</div>
               <div className={clsx('rounded-2xl px-4 py-2.5 text-[14.5px] leading-7 shadow-sm', m.role === 'user' ? 'msg-mine rounded-br-md bg-brand text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100')}>
-                <div className="message-body whitespace-pre-wrap break-words" dir="auto" dangerouslySetInnerHTML={{ __html: linkify(m.content) }} />
+                {m.role === 'user'
+                  ? <div className="message-body whitespace-pre-wrap break-words" dir="auto" dangerouslySetInnerHTML={{ __html: linkify(m.content) }} />
+                  : <div className="prose-fa break-words text-[14.5px]" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
               </div>
             </div>
           </div>
@@ -167,8 +188,8 @@ export function AiChatStep({ companyId, deptId, companyName, deptName, suggestio
           </div>
         )}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-400">{userTurns > 0 ? `${userTurns} پرسش` : 'Enter برای ارسال، Shift+Enter برای خط جدید'}</span>
-          <button type="button" className={clsx(messages.length ? 'btn-primary' : 'btn-secondary', 'btn-sm')} onClick={() => onContinue(messages)}>
+          <span className="text-[11px] text-slate-400">{userTurns > 0 ? `${faNum(userTurns)} پرسش از ${faNum(ai.max_turns)}` : 'Enter برای ارسال، Shift+Enter برای خط جدید'}</span>
+          <button type="button" className={clsx(messages.length ? 'btn-primary' : 'btn-secondary', 'btn-sm')} onClick={onContinue}>
             <MessageSquarePlus className="h-4 w-4" /> {messages.length ? 'پاسخم را نگرفتم، تیکت ثبت می‌کنم' : 'رد کردن و ثبت تیکت'}
           </button>
         </div>

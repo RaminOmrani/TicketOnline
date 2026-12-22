@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { Mic, Send, Info, Check, Search, Lightbulb, ChevronLeft, ChevronRight, HelpCircle, BookOpen, MessageSquarePlus, Building2, LifeBuoy, FileText, Eye, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
-import { faNum, formatBytes } from '@/lib/format';
+import { faNum, formatBytes, renderMarkdown } from '@/lib/format';
 import { useAuth } from '@/store/auth';
 import { useConfig } from '@/store/config';
 import { Field, Spinner, SearchInput } from '@/components/ui';
@@ -15,7 +15,7 @@ import { useAttachments } from '@/components/thread/useAttachments';
 import { AttachButtons, DropOverlay, PendingList } from '@/components/thread/AttachmentPicker';
 import { VoiceRecorder } from '@/components/thread/VoiceRecorder';
 import type { Priority, User, KbArticle } from '@/lib/types';
-import { AiChatStep, type ChatMsg } from '@/components/AiChatStep';
+import { AiChatStep, useAlive, withQuestion, type ChatMsg } from '@/components/AiChatStep';
 
 type Step = 'faq' | 'ai' | 'company' | 'dept' | 'form';
 
@@ -28,8 +28,22 @@ function useDebounced<T>(v: T, ms = 300) {
   return d;
 }
 
-/* ---------- Step 1: FAQ + knowledge base search ---------- */
-function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack }: { companyId: number; deptId: number; companyName?: string; deptName?: string; onContinue: (articles: KbArticle[]) => void; onBack: () => void }) {
+/* ---------- Step 1: FAQ + knowledge search ----------
+ * With the assistant connected in API mode, the search box also asks the assistant's knowledge files. Only the
+ * assistant's written answer is shown, never raw file excerpts: those files contain staff-only details.
+ * The question and answer are kept in `messages`, so the chat step and the ticket continue from them. */
+interface FaqStepProps {
+  companyId: number;
+  deptId: number;
+  companyName?: string;
+  deptName?: string;
+  messages: ChatMsg[];
+  onMessages: (m: ChatMsg[]) => void;
+  onContinue: (articles: KbArticle[]) => void;
+  onSolved: () => void;
+  onBack: () => void;
+}
+function FaqStep({ companyId, deptId, companyName, deptName, messages, onMessages, onContinue, onSolved, onBack }: FaqStepProps) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   // Articles of this department first, then company-wide, then general ones.
@@ -37,12 +51,38 @@ function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack 
   const { data: results, isFetching } = useQuery({ queryKey: ['kb', 'search', companyId, dq], queryFn: () => api.get<{ items: KbArticle[] }>('/kb', { q: dq, company_id: companyId, limit: 8 }), enabled: dq.trim().length >= 2 });
   const searching = dq.trim().length >= 2;
   const list = (searching ? results?.items : faq?.items) || [];
-  const aiEnabled = !!useConfig().settings.ai_chat?.enabled;
-  // Nothing written for this department yet → go straight to the form.
+  const ai = useConfig().settings.ai_chat;
+  const aiEnabled = !!ai?.enabled;
+  const aiSearch = aiEnabled && ai?.mode === 'api';
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState('');
+  const alive = useAlive();
+  const last = messages[messages.length - 1];
+  const lastAnswer = last?.role === 'assistant' ? last.content : '';
+  const lastQuestion = lastAnswer ? messages[messages.length - 2]?.content : '';
+  const ask = async () => {
+    const content = q.trim();
+    if (!aiSearch || asking || content.length < 3) return;
+    setAskError('');
+    setAsking(true);
+    const next = withQuestion(messages, content);
+    try {
+      const r = await api.post<{ reply: string }>('/ai/chat', { messages: next, company_id: companyId, department_id: deptId });
+      if (alive.current) onMessages([...next, { role: 'assistant', content: r.reply }]);
+    } catch (e: any) {
+      if (!alive.current) return;
+      setAskError(e.message);
+      onMessages(next); // keep the question for the ticket even when the assistant is down
+    } finally {
+      if (alive.current) setAsking(false);
+    }
+  };
+  // Nothing written for this department and no knowledge files to search → go straight on.
+  const nothingHere = !!faq && faq.items.length === 0 && !aiSearch;
   useEffect(() => {
-    if (faq && faq.items.length === 0) onContinue([]);
-  }, [faq]);
-  if (isLoading || (faq && faq.items.length === 0)) return <div className="card p-6 text-center text-sm text-slate-400"><Spinner className="mx-auto h-5 w-5" /></div>;
+    if (nothingHere) onContinue([]);
+  }, [nothingHere]);
+  if (isLoading || nothingHere) return <div className="card p-6 text-center text-sm text-slate-400"><Spinner className="mx-auto h-5 w-5" /></div>;
 
   return (
     <div className="card p-5 sm:p-7 animate-fade-in">
@@ -55,34 +95,49 @@ function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack 
         <button type="button" className="btn-secondary btn-sm shrink-0" onClick={onBack}>{deptName} <span className="text-brand">· تغییر</span></button>
       </div>
 
-      <div className="mt-5">
+      {!!faq?.items.length && !searching && <div className="mt-5">
         <div className="mb-2 flex items-center justify-between text-sm font-bold"><span className="flex items-center gap-2"><HelpCircle className="h-4 w-4 text-brand" /> سوالات متداول و راهنمای {deptName}</span><Link to={`/kb?company=${companyId}`} target="_blank" className="text-xs font-normal text-brand hover:underline">راهنمای کامل {companyName}</Link></div>
-        {!searching && (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
-            {list.map((a) => (
-              <li key={a.id}>
-                <Link to={`/kb/${a.slug}`} target="_blank" className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-slate-50 dark:hover:bg-slate-800">
-                  <FileText className="h-4 w-4 shrink-0 text-slate-400" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{a.title}</span>
-                    {a.summary && <span className="block truncate text-xs text-slate-500">{a.summary}</span>}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400"><Eye className="h-3 w-3" />{faNum(a.views)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+          {list.map((a) => (
+            <li key={a.id}>
+              <Link to={`/kb/${a.slug}`} target="_blank" className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-slate-50 dark:hover:bg-slate-800">
+                <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{a.title}</span>
+                  {a.summary && <span className="block truncate text-xs text-slate-500">{a.summary}</span>}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400"><Eye className="h-3 w-3" />{faNum(a.views)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>}
 
       <div className="mt-6">
         <div className="mb-2 flex items-center gap-2 text-sm font-bold"><BookOpen className="h-4 w-4 text-brand" /> جستجو در راهنمای {companyName || 'پایگاه دانش'}</div>
-        <SearchInput value={q} onChange={setQ} placeholder="مثلاً: پشتیبان‌گیری، فاکتور، خطای اتصال…" />
+        {aiSearch ? (
+          <form onSubmit={(e) => { e.preventDefault(); ask(); }} className="flex flex-col gap-2 sm:flex-row">
+            <div className="min-w-0 flex-1"><SearchInput value={q} onChange={setQ} placeholder="سوال یا مشکلتان را بنویسید؛ مثلاً: چطور فاکتور برگشتی ثبت کنم؟" /></div>
+            <button className="btn-primary shrink-0" disabled={asking || q.trim().length < 3}>{asking ? <Spinner className="h-4 w-4" /> : <Search className="h-4 w-4" />} جستجو در راهنماها</button>
+          </form>
+        ) : (
+          <SearchInput value={q} onChange={setQ} placeholder="مثلاً: پشتیبان‌گیری، فاکتور، خطای اتصال…" />
+        )}
+        {asking && <div role="status" className="mt-3 flex items-center gap-2 rounded-xl border border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-700"><Spinner className="h-4 w-4" /> در حال جستجو در فایل‌های راهنما… ممکن است چند ثانیه طول بکشد.</div>}
+        {askError && !asking && <div role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{askError}</div>}
+        {lastAnswer && !asking && (
+          <div className="mt-3 rounded-xl border border-brand/30 bg-brand/[0.03] p-4">
+            <div className="flex items-center gap-2 text-sm font-bold"><Sparkles className="h-4 w-4 shrink-0 text-brand" /> پاسخ از راهنماها</div>
+            {lastQuestion && <p className="mt-1 text-xs text-slate-500"><bdi>{lastQuestion}</bdi></p>}
+            <div className="prose-fa mt-2 text-sm" dangerouslySetInnerHTML={{ __html: renderMarkdown(lastAnswer) }} />
+            <button type="button" className="btn-secondary btn-sm mt-3" onClick={onSolved}><Check className="h-4 w-4" /> مشکلم حل شد</button>
+          </div>
+        )}
         {searching && (
           <div className="mt-3">
             {isFetching && !results ? (
               <div className="flex items-center gap-2 text-xs text-slate-400"><Spinner className="h-4 w-4" /> در حال جستجو…</div>
-            ) : !list.length ? (
+            ) : !list.length ? !aiSearch && (
               <p className="text-xs text-slate-400">مقاله‌ای برای «{dq}» پیدا نشد.</p>
             ) : (
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
@@ -102,8 +157,8 @@ function FaqStep({ companyId, deptId, companyName, deptName, onContinue, onBack 
 
       <div className="mt-7 flex flex-col items-center gap-2 rounded-2xl border border-dashed border-brand/40 bg-brand/[0.04] p-5 text-center">
         <span className="text-sm font-bold">پاسخ خود را پیدا نکردید؟</span>
-        <span className="text-xs text-slate-500">کارشناسان ما آماده پاسخ‌گویی هستند.</span>
-        <button type="button" className="btn-primary mt-2 px-6" onClick={() => onContinue(faq?.items || [])}><MessageSquarePlus className="h-4 w-4" /> {aiEnabled ? 'پاسخم را نگرفتم، از دستیار هوشمند می‌پرسم' : 'پاسخم را نگرفتم، تیکت ثبت می‌کنم'}</button>
+        <span className="text-xs text-slate-500">{aiEnabled ? 'گفتگو را با دستیار هوشمند ادامه دهید؛ اگر حل نشد، همان‌جا تیکت ثبت کنید.' : 'کارشناسان ما آماده پاسخ‌گویی هستند.'}</span>
+        <button type="button" className="btn-primary mt-2 px-6" onClick={() => onContinue(faq?.items || [])}><MessageSquarePlus className="h-4 w-4" /> {aiEnabled ? 'ادامه با دستیار هوشمند' : 'پاسخم را نگرفتم، تیکت ثبت می‌کنم'}</button>
       </div>
     </div>
   );
@@ -160,8 +215,18 @@ export default function NewTicketPage() {
     if (dept && !departments.some((d) => d.id === dept)) setDept(0);
   }, [companyId]);
 
-  const pickCompany = (id: number) => { setCompanyId(id); setStep('dept'); };
-  const pickDept = (id: number) => { setDept(id); setStep(isStaff ? 'form' : 'faq'); };
+  // Another company or department means other knowledge files: start the conversation over.
+  const pickCompany = (id: number) => { if (id !== companyId) setAiTranscript([]); setCompanyId(id); setStep('dept'); };
+  const pickDept = (id: number) => { if (id !== dept) setAiTranscript([]); setDept(id); setStep(isStaff ? 'form' : 'faq'); };
+  /** Leaving the assistant for the form: what the customer already typed becomes the (editable) draft. */
+  const continueToForm = () => {
+    const asked = aiTranscript.filter((m) => m.role === 'user').map((m) => m.content);
+    if (asked.length) {
+      if (!subject.trim()) setSubject(asked[0].split('\n')[0].slice(0, 100));
+      if (!body.trim()) setBody(asked.join('\n'));
+    }
+    setStep('form');
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,8 +303,8 @@ export default function NewTicketPage() {
 
       <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
         <div className="min-w-0">
-          {step === 'faq' && <FaqStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} onContinue={(arts) => { setScopedArticles(arts); setStep(aiEnabled ? 'ai' : 'form'); }} onBack={() => setStep('dept')} />}
-          {step === 'ai' && <AiChatStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} suggestions={scopedArticles} onContinue={(t) => { setAiTranscript(t); setStep('form'); }} onBack={() => setStep('dept')} />}
+          {step === 'faq' && <FaqStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} messages={aiTranscript} onMessages={setAiTranscript} onSolved={() => { toast.success('خوشحالیم که پاسخ‌تان را گرفتید.'); navigate('/'); }} onContinue={(arts) => { setScopedArticles(arts); setStep(aiEnabled ? 'ai' : 'form'); }} onBack={() => setStep('dept')} />}
+          {step === 'ai' && <AiChatStep companyId={companyId} deptId={dept} companyName={company?.name} deptName={department?.name} suggestions={scopedArticles} messages={aiTranscript} onMessages={setAiTranscript} onContinue={continueToForm} onBack={() => setStep('dept')} />}
 
           {step === 'company' && (
             <div className="card p-5 sm:p-7 animate-fade-in">

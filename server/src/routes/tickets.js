@@ -235,7 +235,7 @@ router.post(
       body: z.string().trim().max(20000).default(''),
       customer_id: z.coerce.number().int().optional(),
       tags: z.string().optional(),
-      ai_transcript: z.string().max(30000).optional(),
+      ai_transcript: z.string().transform((v) => v.slice(0, 100000)).optional(), // trimmed, never a reason to refuse the ticket
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {

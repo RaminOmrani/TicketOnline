@@ -132,7 +132,7 @@ export default function AdminSettings() {
       </Section>
 
       <Section icon={<Sparkles />} title="دستیار هوشمند (چت‌بات قبل از ثبت تیکت)">
-        <Toggle checked={!!s.ai_chat_enabled} onChange={(v) => set('ai_chat_enabled', v)} label="فعال باشد" description="پس از راهنما و سوالات متداول و قبل از فرم تیکت، مشتری با دستیار هوشمند گفتگو می‌کند. متن گفتگو به‌عنوان یادداشت داخلی به تیکت پیوست می‌شود." />
+        <Toggle checked={!!s.ai_chat_enabled} onChange={(v) => set('ai_chat_enabled', v)} label="فعال باشد" description="مشتری اول در سوالات متداول و فایل‌های راهنمای دستیار جستجو می‌کند، بعد با دستیار گفتگو می‌کند و اگر حل نشد تیکت می‌زند. متن گفتگو به‌عنوان یادداشت داخلی به تیکت پیوست می‌شود." />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="نحوه اتصال">
             <select className="input" value={s.ai_chat_mode || 'api'} onChange={(e) => set('ai_chat_mode', e.target.value)}>
@@ -146,7 +146,7 @@ export default function AdminSettings() {
           ) : (
             <>
               <Field label="آدرس API دستیار" hint="POST با بدنه JSON شامل messages[{role,content}]؛ پاسخ JSON با کلید reply (یا answer/choices[0].message.content)."><input className="input ltr" value={s.ai_chat_api_url || ''} onChange={(e) => set('ai_chat_api_url', e.target.value)} dir="ltr" placeholder="https://aiassist.softmiliac.com/api/chat" /></Field>
-              <Field label="کلید API (اختیاری)" hint="در هدر Authorization: Bearer و X-API-Key ارسال می‌شود."><input className="input ltr" type="password" autoComplete="new-password" value={s.ai_chat_api_key || ''} onChange={(e) => set('ai_chat_api_key', e.target.value)} dir="ltr" /></Field>
+              <Field label="کلید API" hint="یکی از کلیدهای INTEGRATION_API_KEYS که در فایل .env سرور دستیار تعریف شده است."><input className="input ltr" type="password" autoComplete="new-password" value={s.ai_chat_api_key || ''} onChange={(e) => set('ai_chat_api_key', e.target.value)} dir="ltr" /></Field>
               <Field label="حداکثر پرسش در هر گفتگو"><input className="input ltr" type="number" min={1} max={50} value={s.ai_chat_max_turns ?? 8} onChange={(e) => set('ai_chat_max_turns', Number(e.target.value))} /></Field>
             </>
           )}
