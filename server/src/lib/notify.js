@@ -101,12 +101,13 @@ export async function sendEmail(to, subject, html, text) {
 /*  (bodyId) number approved in the provider panel. When a template id */
 /*  is missing the plain text is sent instead (needs a dedicated line).*/
 /* ------------------------------------------------------------------ */
+// No links here: the provider rejects patterns that contain one. Customers are told where to go in words.
 export const SMS_TEMPLATES = {
   otp: { env: 'SMS_TPL_OTP', args: ['کد'], text: 'کد ورود شما به پشتیبانی میلیونر: {0}\nاعتبار کد ۵ دقیقه است.' },
-  ticket_created: { env: 'SMS_TPL_TICKET_CREATED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت شما با شماره {0} ثبت شد. کارشناسان ما در اسرع وقت پاسخ می‌دهند.\nپیگیری: support.softmiliac.com' },
-  ticket_reply: { env: 'SMS_TPL_TICKET_REPLY', args: ['شماره تیکت'], text: 'میلیونر\nپاسخ جدیدی برای تیکت {0} ثبت شد.\nمشاهده: support.softmiliac.com' },
-  ticket_resolved: { env: 'SMS_TPL_TICKET_RESOLVED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت {0} حل شد. لطفاً به کیفیت پشتیبانی امتیاز دهید.\nsupport.softmiliac.com' },
-  ticket_assigned: { env: 'SMS_TPL_TICKET_ASSIGNED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت {0} به شما تخصیص یافت.\nsupport.softmiliac.com' },
+  ticket_created: { env: 'SMS_TPL_TICKET_CREATED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت شما با شماره {0} ثبت شد. کارشناسان ما در اسرع وقت پاسخ می‌دهند.\nپیگیری از بخش «سوابق تیکت‌ها» در سامانه پشتیبانی میلیونر' },
+  ticket_reply: { env: 'SMS_TPL_TICKET_REPLY', args: ['شماره تیکت'], text: 'میلیونر\nپاسخ جدیدی برای تیکت {0} ثبت شد.\nبرای مشاهده پاسخ وارد سامانه پشتیبانی میلیونر شوید.' },
+  ticket_resolved: { env: 'SMS_TPL_TICKET_RESOLVED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت {0} حل شد. لطفاً در سامانه پشتیبانی به کیفیت پاسخ‌گویی امتیاز دهید.' },
+  ticket_assigned: { env: 'SMS_TPL_TICKET_ASSIGNED', args: ['شماره تیکت'], text: 'میلیونر\nتیکت {0} به شما تخصیص یافت. لطفاً در سامانه پشتیبانی بررسی کنید.' },
 };
 
 function templateId(key) {
